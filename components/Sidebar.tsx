@@ -12,7 +12,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ children, isOpen, setIsOpen })
         <>
             <aside className={`fixed inset-y-0 left-0 z-30 w-72 bg-white dark:bg-gray-800 transform transition-all duration-300 ease-in-out md:relative md:translate-x-0 ${isOpen ? 'translate-x-0' : '-translate-x-full md:-ml-72'}`}>
                 <div className="flex items-center justify-between p-4 border-b dark:border-gray-700">
-                    <h1 className="text-2xl font-bold text-gray-800 dark:text-white">neoSoporte</h1>
+                    <h1 className="text-2xl font-bold"><span className="text-gray-800 dark:text-white">neo</span><span className="text-blue-600 dark:text-blue-400">Soporte</span></h1>
                     <button onClick={() => setIsOpen(false)} className="md:hidden">
                         <XIcon/>
                     </button>
