@@ -30,14 +30,15 @@ const BillingManagementPage: React.FC = () => {
         maintenanceClients.forEach(client => {
             const hasInvoice = invoices.find(inv => {
                 const invDate = new Date(inv.issue_date.replace(/-/g, '/'));
-                return inv.client_id === client.id && 
-                       invDate.getMonth() === lastMonthDate.getMonth() && 
+                return inv.client_id === client.id &&
+                       (inv.series || 'F') === 'F' &&
+                       invDate.getMonth() === lastMonthDate.getMonth() &&
                        invDate.getFullYear() === lastMonthDate.getFullYear();
             });
-            
+
             statusMap[client.id] = {
                 exists: !!hasInvoice,
-                invoiceNumber: hasInvoice?.invoice_number
+                invoiceNumber: hasInvoice ? (hasInvoice.invoice_number ?? 'borrador') : undefined
             };
         });
         

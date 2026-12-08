@@ -7,6 +7,7 @@ import ConfirmationModal from '../components/ConfirmationModal';
 import PurchaseInvoiceImportModal from '../components/PurchaseInvoiceImportModal';
 import { exportPurchaseInvoicesToPDF } from '../lib/exportUtils';
 import { formatCurrency } from '../lib/utils';
+import { todayISO, toISODate } from '../lib/dates';
 
 type SortablePurchaseInvoiceKeys = keyof (PurchaseInvoice & { supplierName: string });
 type SortDirection = 'ascending' | 'descending';
@@ -20,8 +21,8 @@ const PurchaseInvoiceForm: React.FC<{
     const [formData, setFormData] = useState({
         supplier_id: invoice?.supplier_id || '',
         invoice_number: invoice?.invoice_number || '',
-        issue_date: invoice?.issue_date || new Date().toISOString().split('T')[0],
-        due_date: invoice?.due_date || new Date().toISOString().split('T')[0],
+        issue_date: invoice?.issue_date || todayISO(),
+        due_date: invoice?.due_date || todayISO(),
         subtotal: invoice?.subtotal || 0,
         tax: invoice?.tax || 0,
         total: invoice?.total || 0,
@@ -125,7 +126,7 @@ const PurchaseInvoicesPage: React.FC = () => {
         const firstDay = new Date(today.getFullYear(), today.getMonth(), 1);
         const lastDay = new Date(today.getFullYear(), today.getMonth() + 1, 0);
 
-        const formatDate = (date: Date) => date.toISOString().split('T')[0];
+        const formatDate = (date: Date) => toISODate(date);
         
         setReportStartDate(formatDate(firstDay));
         setReportEndDate(formatDate(lastDay));

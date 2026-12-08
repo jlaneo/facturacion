@@ -6,6 +6,7 @@ import { PencilIcon, TrashIcon, PlusIcon, DownloadIcon } from '../components/ico
 import ConfirmationModal from '../components/ConfirmationModal';
 import { exportExpensesToPDF } from '../lib/exportUtils';
 import { formatCurrency } from '../lib/utils';
+import { todayISO, toISODate } from '../lib/dates';
 
 
 type ExpenseWithDetails = Expense & { categoryName: string; supplierName: string };
@@ -19,7 +20,7 @@ const ExpenseForm: React.FC<{
 }> = ({ expense, onSave, onCancel }) => {
     const { suppliers, expenseCategories } = useData();
     const [formData, setFormData] = useState({
-        expense_date: expense?.expense_date || new Date().toISOString().split('T')[0],
+        expense_date: expense?.expense_date || todayISO(),
         description: expense?.description || '',
         amount: expense?.amount || 0,
         category_id: expense?.category_id || null,
@@ -96,7 +97,7 @@ const ExpensesPage: React.FC = () => {
         const firstDay = new Date(today.getFullYear(), today.getMonth(), 1);
         const lastDay = new Date(today.getFullYear(), today.getMonth() + 1, 0);
 
-        const formatDate = (date: Date) => date.toISOString().split('T')[0];
+        const formatDate = (date: Date) => toISODate(date);
         
         setReportStartDate(formatDate(firstDay));
         setReportEndDate(formatDate(lastDay));

@@ -5,6 +5,7 @@ import { BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Toolti
 import { Invoice } from '../types';
 import { DocumentTextIcon, UsersIcon, CubeIcon, ClockIcon, MailIcon, RefreshIcon, TrendingUpIcon, SparklesIcon, ShoppingCartIcon, ReceiptTaxIcon, CurrencyEuroIcon, ChevronDownIcon } from '../components/icons';
 import { formatCurrency } from '../lib/utils';
+import { compareInvoiceNumbers } from '../lib/invoiceMath';
 
 // --- Helper Components ---
 
@@ -131,7 +132,7 @@ const Dashboard: React.FC = () => {
     const overdueInvoices = useMemo(() => invoicesThisYear.filter(inv => inv.status === 'Vencida').map(inv => {
         const client = clients.find(c => c.id === inv.client_id);
         return { ...inv, clientName: client?.name || 'N/A', clientEmail: client?.email };
-    }).sort((a, b) => b.invoice_number.localeCompare(a.invoice_number)), [invoicesThisYear, clients]);
+    }).sort((a, b) => compareInvoiceNumbers(b.invoice_number, a.invoice_number)), [invoicesThisYear, clients]);
 
     // --- Chart Data Calculations (Strictly Jan-Dec of Selected Year) ---
     const monthlyFinancialData = useMemo(() => {

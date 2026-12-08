@@ -8,6 +8,8 @@ import InvoiceForm from './InvoiceForm';
 import ConfirmationModal from '../components/ConfirmationModal';
 import { exportToCSV, exportListToPDF, exportSalesInvoicesToPDF } from '../lib/exportUtils';
 import { formatCurrency } from '../lib/utils';
+import { formatDateES } from '../lib/dates';
+import { isIssued, compareInvoiceNumbers } from '../lib/invoiceMath';
 
 type SortableInvoiceKeys = keyof (Invoice & { clientName: string; clientEmail?: string });
 type SortDirection = 'ascending' | 'descending';
@@ -21,7 +23,7 @@ const statusFilters: { label: string, value: InvoiceStatus | 'Todos' }[] = [
 ];
 
 const InvoicesPage: React.FC = () => {
-    const { invoices, deleteInvoice, clients, settings, updateInvoice, deleteDraftInvoices, generateNextMonthlyInvoice } = useData();
+    const { invoices, deleteInvoice, clients, settings, updateInvoice, createRectificationDraft } = useData();
     const [searchTerm, setSearchTerm] = useState('');
     const [statusFilter, setStatusFilter] = useState<InvoiceStatus | 'Todos'>('Todos');
     const [editingInvoice, setEditingInvoice] = useState<Invoice | null>(null);
@@ -44,6 +46,11 @@ const InvoicesPage: React.FC = () => {
         });
         
         filtered.sort((a, b) => {
+            if (sortConfig.key === 'invoice_number') {
+                // Borradores (sin número) siempre arriba; el resto en orden natural
+                const c = !a.invoice_number && !b.invoice_number ? 0 : !a.invoice_number ? -1 : !b.invoice_number ? 1 : compareInvoiceNumbers(a.invoice_number, b.invoice_number);
+                return sortConfig.direction === 'ascending' || !a.invoice_number || !b.invoice_number ? c : -c;
+            }
             const aValue = a[sortConfig.key];
             const bValue = b[sortConfig.key];
             if (aValue === undefined || aValue === null) return 1;
@@ -67,27 +74,54 @@ const InvoicesPage: React.FC = () => {
         return sortConfig.direction === 'ascending' ? ' ▲' : ' ▼';
     };
 
+    const rectifiedOf = (invoice: Invoice) =>
+        invoice.rectifies_invoice_id ? invoices.find(i => i.id === invoice.rectifies_invoice_id) || null : null;
+
     const handleDownload = (invoice: Invoice) => {
         const client = clients.find(c => c.id === invoice.client_id);
-        if (client) generateInvoicePDF(invoice, client, settings);
+        if (client) generateInvoicePDF(invoice, client, settings, rectifiedOf(invoice));
     };
-    
+
+    /** Emite (si es borrador), descarga el PDF con su número definitivo y abre el correo. */
     const handleSendInvoice = async (invoice: Invoice & { clientName: string; clientEmail?: string }) => {
-        if (invoice.status !== 'Borrador') return;
         if (!invoice.clientEmail) { alert('El cliente no tiene email.'); return; }
         const client = clients.find(c => c.id === invoice.client_id);
         if (!client) return;
 
-        const subject = `neoSoporte - Factura nº ${invoice.invoice_number}`;
-        const body = `Hola!,\n\nAdjunto factura nº ${invoice.invoice_number} por importe de ${formatCurrency(invoice.total)}.\n\nGracias.`;
-        
-        await updateInvoice({ ...invoice, status: 'Enviada' });
-        generateInvoicePDF(invoice, client, settings);
+        let toSend: Invoice = invoice;
+        if (!isIssued(invoice)) {
+            if (invoice.series === 'R' && !invoice.rectification_reason?.trim()) {
+                alert('Edita la rectificativa e indica el motivo antes de emitirla.'); return;
+            }
+            if (!confirm('Al emitir, la factura recibe su número definitivo y ya no podrá modificarse ni borrarse. ¿Emitir y enviar?')) return;
+            try {
+                toSend = await updateInvoice({ ...invoice, status: 'Enviada' });
+            } catch (e: any) {
+                alert(`No se pudo emitir: ${e.message}`); return;
+            }
+        }
+
+        const label = toSend.series === 'R' ? 'Factura rectificativa' : 'Factura';
+        const subject = `${settings.commercial_name || settings.name} - ${label} nº ${toSend.invoice_number}`;
+        const body = `Hola!,\n\nAdjunto ${label.toLowerCase()} nº ${toSend.invoice_number} por importe de ${formatCurrency(toSend.total)}.\n\nGracias.`;
+        generateInvoicePDF(toSend, client, settings, rectifiedOf(toSend));
         window.location.href = `mailto:${invoice.clientEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
     };
 
     const handleMarkAsPaid = async (invoice: Invoice) => {
-        await updateInvoice({ ...invoice, status: 'Pagada' });
+        try { await updateInvoice({ ...invoice, status: 'Pagada' }); }
+        catch (e: any) { alert(e.message); }
+    };
+
+    const handleRectify = async (invoice: Invoice) => {
+        if (!confirm(`¿Crear un borrador de factura rectificativa para la ${invoice.invoice_number}? La original no se modifica.`)) return;
+        try {
+            const draft = await createRectificationDraft(invoice);
+            setEditingInvoice(draft);
+            setIsCreating(true);
+        } catch (e: any) {
+            alert(`No se pudo crear la rectificativa: ${e.message}`);
+        }
     };
 
     const handleEdit = (invoice: Invoice) => { setEditingInvoice(invoice); setIsCreating(true); };
@@ -151,9 +185,12 @@ const InvoicesPage: React.FC = () => {
                         <tbody className="divide-y dark:divide-gray-700">
                             {sortedInvoices.map(invoice => (
                                 <tr key={invoice.id} className="hover:bg-gray-50 dark:hover:bg-gray-900/50 transition-colors">
-                                    <td className="px-6 py-4 font-bold text-gray-900 dark:text-white">{invoice.invoice_number}</td>
+                                    <td className="px-6 py-4 font-bold text-gray-900 dark:text-white">
+                                        {invoice.invoice_number || <span className="text-gray-400 font-normal italic">sin número</span>}
+                                        {invoice.series === 'R' && <span className="ml-2 px-1.5 py-0.5 text-[10px] font-extrabold rounded bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300">RECT.</span>}
+                                    </td>
                                     <td className="px-6 py-4 font-medium">{invoice.clientName}</td>
-                                    <td className="px-6 py-4 text-gray-500 dark:text-gray-400">{new Date(invoice.issue_date.replace(/-/g, '/')).toLocaleDateString('es-ES')}</td>
+                                    <td className="px-6 py-4 text-gray-500 dark:text-gray-400">{formatDateES(invoice.issue_date)}</td>
                                     <td className="px-6 py-4 font-bold text-gray-900 dark:text-white">{formatCurrency(invoice.total)}</td>
                                     <td className="px-6 py-4">
                                         <span className={`px-2.5 py-1 text-[10px] font-extrabold uppercase rounded-lg ${
@@ -166,15 +203,23 @@ const InvoicesPage: React.FC = () => {
                                     </td>
                                     <td className="px-6 py-4 text-right">
                                         <div className="flex justify-end items-center space-x-1">
+                                            {isIssued(invoice) && invoice.status !== 'Pagada' && (
+                                                <button onClick={() => handleMarkAsPaid(invoice)} className="p-2 text-green-500 hover:bg-green-50 dark:hover:bg-green-900/30 rounded-lg transition-colors" title="Marcar Pagada"><CurrencyEuroIcon className="w-5 h-5"/></button>
+                                            )}
                                             {invoice.status !== 'Pagada' && (
-                                                <>
-                                                    <button onClick={() => handleMarkAsPaid(invoice)} className="p-2 text-green-500 hover:bg-green-50 dark:hover:bg-green-900/30 rounded-lg transition-colors" title="Marcar Pagada"><CurrencyEuroIcon className="w-5 h-5"/></button>
-                                                    <button onClick={() => handleSendInvoice(invoice)} className="p-2 text-blue-500 hover:bg-blue-50 dark:hover:bg-blue-900/30 rounded-lg transition-colors" title="Enviar"><MailIcon className="w-5 h-5"/></button>
-                                                </>
+                                                <button onClick={() => handleSendInvoice(invoice)} className="p-2 text-blue-500 hover:bg-blue-50 dark:hover:bg-blue-900/30 rounded-lg transition-colors" title={isIssued(invoice) ? 'Reenviar' : 'Emitir y enviar'}><MailIcon className="w-5 h-5"/></button>
                                             )}
                                             <button onClick={() => handleDownload(invoice)} className="p-2 text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg transition-colors" title="Descargar"><DownloadIcon className="w-5 h-5"/></button>
-                                            <button onClick={() => handleEdit(invoice)} className="p-2 text-amber-500 hover:bg-amber-50 dark:hover:bg-amber-900/30 rounded-lg transition-colors"><PencilIcon className="w-5 h-5"/></button>
-                                            <button onClick={() => handleDeleteClick(invoice.id)} className="p-2 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30 rounded-lg transition-colors"><TrashIcon className="w-5 h-5"/></button>
+                                            {isIssued(invoice) ? (
+                                                invoice.series !== 'R' && (
+                                                    <button onClick={() => handleRectify(invoice)} className="p-2 text-purple-500 hover:bg-purple-50 dark:hover:bg-purple-900/30 rounded-lg transition-colors" title="Emitir rectificativa"><RefreshIcon className="w-5 h-5"/></button>
+                                                )
+                                            ) : (
+                                                <>
+                                                    <button onClick={() => handleEdit(invoice)} className="p-2 text-amber-500 hover:bg-amber-50 dark:hover:bg-amber-900/30 rounded-lg transition-colors" title="Editar borrador"><PencilIcon className="w-5 h-5"/></button>
+                                                    <button onClick={() => handleDeleteClick(invoice.id)} className="p-2 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30 rounded-lg transition-colors" title="Borrar borrador"><TrashIcon className="w-5 h-5"/></button>
+                                                </>
+                                            )}
                                         </div>
                                     </td>
                                 </tr>
@@ -192,9 +237,13 @@ const InvoicesPage: React.FC = () => {
             <ConfirmationModal
                 isOpen={isConfirmModalOpen}
                 onClose={() => setIsConfirmModalOpen(false)}
-                onConfirm={async () => { await deleteInvoice(invoiceToDelete!); setIsConfirmModalOpen(false); }}
-                title="Borrar Factura"
-                message="¿Estás seguro de que deseas eliminar permanentemente esta factura? Esta acción no se puede deshacer."
+                onConfirm={async () => {
+                    try { await deleteInvoice(invoiceToDelete!); }
+                    catch (e: any) { alert(e.message); }
+                    finally { setIsConfirmModalOpen(false); }
+                }}
+                title="Borrar Borrador"
+                message="¿Seguro que quieres borrar este borrador? Los borradores no tienen número, así que no deja huecos en la numeración."
             />
         </div>
     );

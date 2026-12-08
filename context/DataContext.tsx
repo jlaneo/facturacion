@@ -3,6 +3,8 @@ import React, { createContext, useContext, useState, ReactNode, useEffect, useCa
 import { supabase, isConfigured } from '../lib/supabaseClient';
 import { Client, Product, Invoice, InvoiceItem, CompanySettings, Supplier, PurchaseInvoice, ExpenseCategory, Expense, RecurringInvoice, RecurringInvoiceStatus, Frequency, Category } from '../types';
 import { DEFAULT_COMPANY_SETTINGS } from '../constants';
+import { toISODate, parseISODate, endOfMonth, addDays, todayISO } from '../lib/dates';
+import { computeTotals, taxRateFor, isIssued } from '../lib/invoiceMath';
 
 interface DataContextType {
     clients: Client[];
@@ -19,9 +21,10 @@ interface DataContextType {
     deleteProduct: (id: string) => Promise<void>;
     invoices: Invoice[];
     addInvoice: (invoice: Omit<Invoice, 'id' | 'user_id'>) => Promise<Invoice>;
-    updateInvoice: (invoice: Invoice) => Promise<void>;
+    updateInvoice: (invoice: Invoice) => Promise<Invoice>;
     deleteInvoice: (id: string) => Promise<void>;
     deleteDraftInvoices: () => Promise<void>;
+    createRectificationDraft: (original: Invoice) => Promise<Invoice>;
     generateNextMonthlyInvoice: (clientId: string, targetMonthDate?: Date) => Promise<{ success: boolean; message: string }>;
     purchaseInvoices: PurchaseInvoice[];
     addPurchaseInvoice: (invoice: Omit<PurchaseInvoice, 'id' | 'user_id'>) => Promise<PurchaseInvoice>;
@@ -123,65 +126,55 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         return () => subscription.unsubscribe();
     }, [fetchData]);
 
+    // El número de factura, los snapshots y issued_at los asigna la BD (trigger invoices_guard)
+    // en el momento de emitir. Aquí nunca se envían.
+    const invoiceEditablePayload = (inv: Omit<Invoice, 'id' | 'user_id'>) => ({
+        client_id: inv.client_id,
+        issue_date: inv.issue_date,
+        due_date: inv.due_date,
+        items: inv.items,
+        subtotal: inv.subtotal,
+        tax: inv.tax,
+        total: inv.total,
+        status: inv.status,
+        series: inv.series || 'F',
+        tax_rate: inv.tax_rate ?? 0,
+        irpf_rate: inv.irpf_rate ?? 0,
+        irpf_amount: inv.irpf_amount ?? 0,
+        rectifies_invoice_id: inv.rectifies_invoice_id ?? null,
+        rectification_reason: inv.rectification_reason ?? null,
+    });
+
     const addInvoice = async (invoiceData: Omit<Invoice, 'id' | 'user_id'>): Promise<Invoice> => {
         if (!supabase) throw new Error("Supabase no configurado");
         const { data: { user } } = await supabase.auth.getUser();
         if (!user) throw new Error("No autenticado");
 
-        let invoice_number_to_use = invoiceData.invoice_number;
-        if (!invoice_number_to_use || invoice_number_to_use.trim() === '') {
-            const { data: lastInv } = await supabase.from('invoices').select('invoice_number').order('invoice_number', { ascending: false }).limit(1);
-            const STARTING_NUMBER = 2552;
-            let nextNumber = STARTING_NUMBER;
-            if (lastInv && lastInv.length > 0) {
-                const lastNumStr = lastInv[0].invoice_number.split('-')[1] || lastInv[0].invoice_number;
-                const lastNum = parseInt(lastNumStr, 10);
-                nextNumber = isNaN(lastNum) ? STARTING_NUMBER : Math.max(lastNum + 1, STARTING_NUMBER);
-            }
-            const year = new Date(invoiceData.issue_date.replace(/-/g, '/')).getFullYear();
-            invoice_number_to_use = `${year}-${String(nextNumber).padStart(4, '0')}`;
-        }
-        
-        const payload = {
-            user_id: user.id,
-            invoice_number: invoice_number_to_use,
-            client_id: invoiceData.client_id,
-            issue_date: invoiceData.issue_date,
-            due_date: invoiceData.due_date,
-            items: invoiceData.items,
-            subtotal: invoiceData.subtotal,
-            tax: invoiceData.tax,
-            total: invoiceData.total,
-            status: invoiceData.status
-        };
-
+        const payload = { user_id: user.id, ...invoiceEditablePayload(invoiceData) };
         const { data, error } = await supabase.from('invoices').insert([payload]).select();
         if (error) throw new Error(error.message);
-        if (data) setInvoices(prev => [...prev, data[0]]);
+        setInvoices(prev => [...prev, data![0]]);
         return data![0];
     };
 
-    const updateInvoice = async (inv: any) => {
-        if (!supabase) return;
-        const { id } = inv;
-        const dbPayload = {
-            invoice_number: inv.invoice_number,
-            client_id: inv.client_id,
-            issue_date: inv.issue_date,
-            due_date: inv.due_date,
-            items: inv.items,
-            subtotal: inv.subtotal,
-            tax: inv.tax,
-            total: inv.total,
-            status: inv.status
-        };
-        const { data, error } = await supabase.from('invoices').update(dbPayload).eq('id', id).select();
+    /** Guarda una factura. Si ya está emitida solo se envían estado y vencimiento (la BD bloquea el resto). */
+    const updateInvoice = async (inv: Invoice): Promise<Invoice> => {
+        if (!supabase) throw new Error("Supabase no configurado");
+        const current = invoices.find(i => i.id === inv.id);
+        const alreadyIssued = current ? isIssued(current) : isIssued(inv);
+        const dbPayload = alreadyIssued
+            ? { status: inv.status, due_date: inv.due_date }
+            : invoiceEditablePayload(inv);
+        const { data, error } = await supabase.from('invoices').update(dbPayload).eq('id', inv.id).select();
         if (error) throw new Error(error.message);
-        if (data) setInvoices(prev => prev.map(i => i.id === id ? data[0] : i));
+        setInvoices(prev => prev.map(i => i.id === inv.id ? data![0] : i));
+        return data![0];
     };
 
     const deleteInvoice = async (id: string) => {
         if (!supabase) return;
+        const inv = invoices.find(i => i.id === id);
+        if (inv && isIssued(inv)) throw new Error('Las facturas emitidas no se pueden borrar. Emite una rectificativa.');
         const { error } = await supabase.from('invoices').delete().eq('id', id);
         if (error) throw new Error(error.message);
         setInvoices(prev => prev.filter(i => i.id !== id));
@@ -192,6 +185,30 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         const { error } = await supabase.from('invoices').delete().eq('status', 'Borrador');
         if (error) throw new Error(error.message);
         setInvoices(prev => prev.filter(i => i.status !== 'Borrador'));
+    };
+
+    /** Crea un borrador de rectificativa (serie R) que anula la original con importes en negativo. */
+    const createRectificationDraft = async (original: Invoice): Promise<Invoice> => {
+        if (!isIssued(original)) throw new Error('Solo se pueden rectificar facturas emitidas.');
+        const items = (original.items || []).map(it => ({ ...it, id: crypto.randomUUID(), quantity: -Math.abs(Number(it.quantity) || 0) }));
+        const taxRate = original.tax_rate ?? 0;
+        const irpfRate = original.irpf_rate ?? 0;
+        const totals = computeTotals(items, taxRate, irpfRate);
+        const today = todayISO();
+        return addInvoice({
+            invoice_number: null,
+            client_id: original.client_id,
+            issue_date: today,
+            due_date: today,
+            items,
+            ...totals,
+            status: 'Borrador',
+            series: 'R',
+            tax_rate: taxRate,
+            irpf_rate: irpfRate,
+            rectifies_invoice_id: original.id,
+            rectification_reason: '',
+        });
     };
 
     const addPurchaseInvoice = async (d: any) => { 
@@ -243,35 +260,29 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         const client = clients.find(c => c.id === clientId);
         if (!client) return { success: false, message: "Cliente no encontrado." };
 
+        // Solo facturas ordinarias como plantilla (nunca una rectificativa)
         const clientInvoices = invoices
-            .filter(inv => inv.client_id === clientId)
-            .sort((a, b) => new Date(b.issue_date.replace(/-/g, '/')).getTime() - new Date(a.issue_date.replace(/-/g, '/')).getTime());
-        
+            .filter(inv => inv.client_id === clientId && (inv.series || 'F') === 'F')
+            .sort((a, b) => parseISODate(b.issue_date).getTime() - parseISODate(a.issue_date).getTime());
+
         let items: InvoiceItem[] = [];
         let issueDate: string;
         let dueDate: string;
-        let subtotal = 0;
 
         if (clientInvoices.length > 0) {
             const lastInvoice = clientInvoices[0];
-            let baseDate = new Date(lastInvoice.issue_date.replace(/-/g, '/'));
-            let targetDate = targetMonthDate ? new Date(targetMonthDate) : new Date(baseDate.setMonth(baseDate.getMonth() + 1));
-            // Establecer al último día del mes objetivo
-            targetDate = new Date(targetDate.getFullYear(), targetDate.getMonth() + 1, 0);
-            issueDate = targetDate.toISOString().split('T')[0];
-            
-            const due = new Date(targetDate.getFullYear(), targetDate.getMonth() + 1, 15);
-            dueDate = due.toISOString().split('T')[0];
-            
+            const baseDate = parseISODate(lastInvoice.issue_date);
+            const ref = targetMonthDate ? new Date(targetMonthDate) : new Date(baseDate.getFullYear(), baseDate.getMonth() + 1, 1);
+            // Último día del mes objetivo; vencimiento el 15 del mes siguiente
+            const targetDate = endOfMonth(ref.getFullYear(), ref.getMonth());
+            issueDate = toISODate(targetDate);
+            dueDate = toISODate(new Date(targetDate.getFullYear(), targetDate.getMonth() + 1, 15));
             items = lastInvoice.items.map(it => ({ ...it, id: crypto.randomUUID() }));
-            subtotal = lastInvoice.subtotal;
         } else if (client.monthly_maintenance_fee && client.monthly_maintenance_fee > 0) {
-            const today = new Date();
-            const targetDate = new Date(today.getFullYear(), today.getMonth() + 1, 0);
-            issueDate = targetDate.toISOString().split('T')[0];
-            
-            const due = new Date(targetDate.getFullYear(), targetDate.getMonth() + 1, 15);
-            dueDate = due.toISOString().split('T')[0];
+            const ref = targetMonthDate ? new Date(targetMonthDate) : new Date();
+            const targetDate = endOfMonth(ref.getFullYear(), ref.getMonth());
+            issueDate = toISODate(targetDate);
+            dueDate = toISODate(new Date(targetDate.getFullYear(), targetDate.getMonth() + 1, 15));
 
             items = [{
                 id: crypto.randomUUID(),
@@ -281,24 +292,24 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
                 quantity: 1,
                 unit_price: client.monthly_maintenance_fee
             }];
-            subtotal = client.monthly_maintenance_fee;
         } else {
             return { success: false, message: "Sin facturas previas ni cuota de mantenimiento configurada." };
         }
 
-        const tax = client.is_eu_vat_exempt ? 0 : subtotal * (settings.iva / 100);
-        const total = subtotal + tax;
+        const taxRate = taxRateFor(client, settings);
+        const irpfRate = Number(settings.irpf_rate) || 0;
 
         try {
             await addInvoice({
                 client_id: clientId,
-                invoice_number: '', 
+                invoice_number: null,
                 issue_date: issueDate,
                 due_date: dueDate,
                 items,
-                subtotal,
-                tax,
-                total,
+                ...computeTotals(items, taxRate, irpfRate),
+                tax_rate: taxRate,
+                irpf_rate: irpfRate,
+                series: 'F',
                 status: 'Borrador'
             });
             return { success: true, message: `Borrador generado con éxito para ${client.name}.` };
@@ -326,42 +337,58 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     const updateRecurringInvoice = async (d: any) => { if (supabase) { const { id, user_id, ...rest } = d; const { data, error } = await supabase.from('recurring_invoices').update(rest).eq('id', id).select(); if (error) throw new Error(error.message); if (data) setRecurringInvoices(p => p.map(r => r.id === id ? data[0] : r)); } };
     const deleteRecurringInvoice = async (id: string) => { if (supabase) { const { error } = await supabase.from('recurring_invoices').delete().eq('id', id); if (error) throw new Error(error.message); setRecurringInvoices(p => p.filter(r => r.id !== id)); } };
 
+    const buildDraftFromRecurring = (ri: RecurringInvoice): Omit<Invoice, 'id' | 'user_id'> => {
+        const today = new Date();
+        const client = clients.find(c => c.id === ri.client_id);
+        const items = (ri.items || []).map((it: InvoiceItem) => ({ ...it, id: crypto.randomUUID() }));
+        const taxRate = taxRateFor(client, settings);
+        const irpfRate = Number(settings.irpf_rate) || 0;
+        return {
+            client_id: ri.client_id,
+            issue_date: toISODate(today),
+            due_date: toISODate(addDays(today, 30)),
+            items,
+            status: 'Borrador',
+            invoice_number: null,
+            series: 'F',
+            tax_rate: taxRate,
+            irpf_rate: irpfRate,
+            ...computeTotals(items, taxRate, irpfRate),
+        };
+    };
+
     const generatePendingRecurringInvoices = async () => {
         const today = new Date();
         today.setHours(0,0,0,0);
-        const pending = recurringInvoices.filter(ri => ri.status === 'active' && new Date(ri.next_due_date.replace(/-/g, '/')) <= today);
+        const pending = recurringInvoices.filter(ri => ri.status === 'active' && parseISODate(ri.next_due_date) <= today);
         let s = 0, f = 0;
         for (const ri of pending) {
             try {
-                const subtotal = ri.items.reduce((acc: number, it: any) => acc + (it.quantity * it.unit_price), 0);
-                const client = clients.find(c => c.id === ri.client_id);
-                const tax = client?.is_eu_vat_exempt ? 0 : subtotal * (settings.iva / 100);
-                await addInvoice({
-                    client_id: ri.client_id,
-                    issue_date: today.toISOString().split('T')[0],
-                    due_date: new Date(new Date().setDate(today.getDate() + 30)).toISOString().split('T')[0],
-                    items: ri.items.map((it: any) => ({ ...it, id: crypto.randomUUID() })),
-                    status: 'Borrador',
-                    invoice_number: '', 
-                    subtotal, tax, total: subtotal + tax
-                });
-                const nextDate = new Date(ri.next_due_date.replace(/-/g, '/'));
+                await addInvoice(buildDraftFromRecurring(ri));
+                const nextDate = parseISODate(ri.next_due_date);
                 nextDate.setMonth(nextDate.getMonth() + 1);
-                await updateRecurringInvoice({ ...ri, next_due_date: nextDate.toISOString().split('T')[0] });
+                await updateRecurringInvoice({ ...ri, next_due_date: toISODate(nextDate) });
                 s++;
             } catch { f++; }
         }
         return { success: s, failed: f };
     };
 
-    const updateSettings = async (s: any) => { if (supabase) { const { data: { user } } = await supabase.auth.getUser(); const { error } = await supabase.from('settings').update(s).eq('user_id', user?.id); if (error) throw new Error(error.message); setSettings(s); } };
+    const updateSettings = async (s: any) => {
+        if (!supabase) return;
+        const { data: { user } } = await supabase.auth.getUser();
+        const { id, user_id, created_at, ...payload } = s;
+        const { data, error } = await supabase.from('settings').update(payload).eq('user_id', user?.id).select().single();
+        if (error) throw new Error(error.message);
+        setSettings(data || s);
+    };
 
     return (
         <DataContext.Provider value={{
             clients, addClient, updateClient, deleteClient,
             suppliers, addSupplier, updateSupplier, deleteSupplier,
             products, addProduct, updateProduct, deleteProduct,
-            invoices, addInvoice, updateInvoice, deleteInvoice, deleteDraftInvoices, generateNextMonthlyInvoice,
+            invoices, addInvoice, updateInvoice, deleteInvoice, deleteDraftInvoices, createRectificationDraft, generateNextMonthlyInvoice,
             purchaseInvoices, addPurchaseInvoice, updatePurchaseInvoice, deletePurchaseInvoice,
             expenseCategories, addExpenseCategory, updateExpenseCategory, deleteExpenseCategory,
             expenses, addExpense, updateExpense, deleteExpense,

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useData } from '../context/DataContext';
 import { DownloadIcon, ChartBarIcon } from '../components/icons';
 import { formatCurrency } from '../lib/utils';
+import { toISODate, parseISODate } from '../lib/dates';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import { exportIncomeExpenseReportPDF, exportVatReportPDF, exportTopClientsReportPDF } from '../lib/exportUtils';
 
@@ -38,9 +39,8 @@ const ReportsPage: React.FC = () => {
         const today = new Date();
         const firstDay = new Date(today.getFullYear(), today.getMonth(), 1);
         const lastDay = new Date(today.getFullYear(), today.getMonth() + 1, 0);
-        const formatDate = (date: Date) => date.toISOString().split('T')[0];
-        setStartDate(formatDate(firstDay));
-        setEndDate(formatDate(lastDay));
+        setStartDate(toISODate(firstDay));
+        setEndDate(toISODate(lastDay));
     }, []);
 
     // FIX: Add useEffect to clear reportData when reportType changes.
@@ -61,14 +61,15 @@ const ReportsPage: React.FC = () => {
 
         // Simulate async operation for better UX
         setTimeout(() => {
-            const start = new Date(startDate.replace(/-/g, '/'));
-            const end = new Date(endDate.replace(/-/g, '/'));
+            const start = parseISODate(startDate);
+            const end = parseISODate(endDate);
             end.setHours(23, 59, 59, 999);
 
             if (reportType === 'income_expense') {
+                // Solo facturas emitidas: los borradores no tienen efectos fiscales
                 const filteredInvoices = invoices.filter(i => {
-                    const iDate = new Date(i.issue_date.replace(/-/g, '/'));
-                    return iDate >= start && iDate <= end;
+                    const iDate = parseISODate(i.issue_date);
+                    return i.status !== 'Borrador' && iDate >= start && iDate <= end;
                 });
                 const filteredPurchases = purchaseInvoices.filter(p => {
                     const pDate = new Date(p.issue_date.replace(/-/g, '/'));
@@ -91,9 +92,10 @@ const ReportsPage: React.FC = () => {
                     profit: profit
                 });
             } else if (reportType === 'vat') {
+                // Solo facturas emitidas: los borradores no tienen efectos fiscales
                 const filteredInvoices = invoices.filter(i => {
-                    const iDate = new Date(i.issue_date.replace(/-/g, '/'));
-                    return iDate >= start && iDate <= end;
+                    const iDate = parseISODate(i.issue_date);
+                    return i.status !== 'Borrador' && iDate >= start && iDate <= end;
                 });
                 const filteredPurchases = purchaseInvoices.filter(p => {
                     const pDate = new Date(p.issue_date.replace(/-/g, '/'));

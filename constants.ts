@@ -6,13 +6,15 @@ export const CATEGORIES: Category[] = [
     Category.Cloud,
 ];
 
+// Solo valores de arranque mientras cargan los ajustes reales desde Supabase.
+// No poner aquí datos personales: este fichero acaba en el bundle público.
 export const DEFAULT_COMPANY_SETTINGS: CompanySettings = {
-    name: 'José Luis Arias Serrano',
-    // FIX: Changed 'commercialName' to 'commercial_name' to match the 'CompanySettings' type.
+    name: '',
     commercial_name: 'neoSoporte',
-    tax_id: '52136358G',
-    address: 'Dr. Espina, 41, 28019 Madrid, España',
-    email: 'info@neosoporte.com',
+    tax_id: '',
+    address: '',
+    email: '',
     iva: 21,
     template_color: '#3b82f6',
+    irpf_rate: 0,
 };

@@ -3,6 +3,7 @@ import { useData } from '../context/DataContext';
 import { RecurringInvoice, InvoiceItem, Category, Frequency, RecurringInvoiceStatus } from '../types';
 import { TrashIcon, PlusIcon } from '../components/icons';
 import { CATEGORIES } from '../constants';
+import { todayISO } from '../lib/dates';
 
 interface RecurringInvoiceFormProps {
     existingInvoice: RecurringInvoice | null;
@@ -26,8 +27,8 @@ const RecurringInvoiceForm: React.FC<RecurringInvoiceFormProps> = ({ existingInv
         return {
             client_id: '',
             frequency: 'monthly' as Frequency,
-            start_date: new Date().toISOString().split('T')[0],
-            next_due_date: new Date().toISOString().split('T')[0],
+            start_date: todayISO(),
+            next_due_date: todayISO(),
             items: [{ id: crypto.randomUUID(), product_id: null, description: '', category: Category.Maintenance, quantity: 1, unit_price: 0 }],
             status: 'active' as RecurringInvoiceStatus,
         };

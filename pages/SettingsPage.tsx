@@ -12,11 +12,11 @@ const SettingsPage: React.FC = () => {
         setFormData(settings);
     }, [settings]);
 
-    const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
         const { name, value } = e.target;
         setFormData(prev => ({
             ...prev,
-            [name]: name === 'iva' ? parseFloat(value) : value
+            [name]: name === 'iva' || name === 'irpf_rate' ? parseFloat(value) : value
         }));
     };
     
@@ -88,12 +88,40 @@ const SettingsPage: React.FC = () => {
                     <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">Dirección Fiscal</label>
                     <textarea name="address" value={formData.address} onChange={handleChange} required rows={3} className="mt-1 block w-full p-2 border border-gray-300 rounded-md dark:bg-gray-700 dark:border-gray-600"></textarea>
                 </div>
-                
-                <h2 className="text-xl font-semibold border-b pt-4 pb-4 dark:border-gray-700">Ajustes Financieros</h2>
                 <div>
-                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">Tipo de IVA (%)</label>
-                    <input type="number" name="iva" value={formData.iva} onChange={handleChange} required min="0" step="0.01" className="mt-1 block w-full p-2 border border-gray-300 rounded-md dark:bg-gray-700 dark:border-gray-600" />
+                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">Teléfono (pie de factura)</label>
+                    <input type="tel" name="phone" value={formData.phone || ''} onChange={handleChange} className="mt-1 block w-full p-2 border border-gray-300 rounded-md dark:bg-gray-700 dark:border-gray-600" />
                 </div>
+
+                <h2 className="text-xl font-semibold border-b pt-4 pb-4 dark:border-gray-700">Datos de Cobro</h2>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div>
+                        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">Banco</label>
+                        <input type="text" name="bank_name" value={formData.bank_name || ''} onChange={handleChange} placeholder="Ej.: Banco Santander" className="mt-1 block w-full p-2 border border-gray-300 rounded-md dark:bg-gray-700 dark:border-gray-600" />
+                    </div>
+                    <div className="md:col-span-2">
+                        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">IBAN</label>
+                        <input type="text" name="iban" value={formData.iban || ''} onChange={handleChange} placeholder="ES00 0000 0000 00 0000000000" className="mt-1 block w-full p-2 border border-gray-300 rounded-md dark:bg-gray-700 dark:border-gray-600 font-mono" />
+                    </div>
+                </div>
+                <p className="text-sm text-gray-500 dark:text-gray-400">Se imprime en el pie de cada factura. Si lo dejas vacío, no aparece la franja de pago.</p>
+
+                <h2 className="text-xl font-semibold border-b pt-4 pb-4 dark:border-gray-700">Ajustes Fiscales</h2>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">Tipo de IVA (%)</label>
+                        <input type="number" name="iva" value={formData.iva} onChange={handleChange} required min="0" step="0.01" className="mt-1 block w-full p-2 border border-gray-300 rounded-md dark:bg-gray-700 dark:border-gray-600" />
+                    </div>
+                    <div>
+                        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">Retención IRPF por defecto (%)</label>
+                        <select name="irpf_rate" value={formData.irpf_rate ?? 0} onChange={handleChange} className="mt-1 block w-full p-2 border border-gray-300 rounded-md dark:bg-gray-700 dark:border-gray-600">
+                            <option value={0}>Sin retención</option>
+                            <option value={7}>7% (inicio de actividad)</option>
+                            <option value={15}>15%</option>
+                        </select>
+                    </div>
+                </div>
+                <p className="text-sm text-gray-500 dark:text-gray-400">El cambio de IVA o IRPF solo afecta a facturas nuevas: las emitidas conservan sus tipos.</p>
 
                 <h2 className="text-xl font-semibold border-b pt-4 pb-4 dark:border-gray-700">Logotipo de la Empresa</h2>
                 <div>

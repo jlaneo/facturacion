@@ -45,10 +45,35 @@ export interface InvoiceItem {
 
 export type InvoiceStatus = 'Borrador' | 'Enviada' | 'Pagada' | 'Vencida';
 
+/** F = ordinaria, R = rectificativa */
+export type InvoiceSeries = 'F' | 'R';
+
+/** Datos del cliente congelados en el momento de emitir. */
+export interface ClientSnapshot {
+    name: string;
+    tax_id: string;
+    address: string;
+    email: string;
+    is_eu_vat_exempt: boolean;
+}
+
+/** Datos del emisor congelados en el momento de emitir. */
+export interface IssuerSnapshot {
+    name: string;
+    commercial_name?: string | null;
+    tax_id: string;
+    address: string;
+    email: string;
+    phone?: string | null;
+    iban?: string | null;
+    bank_name?: string | null;
+}
+
 export interface Invoice {
     id: string;
     user_id?: string;
-    invoice_number: string;
+    /** null mientras es borrador: lo asigna la base de datos al emitir. */
+    invoice_number: string | null;
     client_id: string;
     issue_date: string;
     due_date: string;
@@ -57,6 +82,15 @@ export interface Invoice {
     tax: number;
     total: number;
     status: InvoiceStatus;
+    series?: InvoiceSeries;
+    tax_rate?: number | null;
+    irpf_rate?: number;
+    irpf_amount?: number;
+    rectifies_invoice_id?: string | null;
+    rectification_reason?: string | null;
+    client_snapshot?: ClientSnapshot | null;
+    issuer_snapshot?: IssuerSnapshot | null;
+    issued_at?: string | null;
 }
 
 export type PurchaseInvoiceStatus = 'Pendiente' | 'Pagada' | 'Vencida';
@@ -119,4 +153,9 @@ export interface CompanySettings {
     logo?: string; // base64 encoded image
     iva: number;
     template_color?: string; // Color for PDF templates
+    phone?: string | null;
+    iban?: string | null;
+    bank_name?: string | null;
+    /** Retención IRPF por defecto en nuevas facturas (0 si no aplica). */
+    irpf_rate?: number;
 }

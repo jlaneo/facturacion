@@ -4,6 +4,7 @@ import Modal from '../components/Modal';
 import { useData } from '../context/DataContext';
 import { PurchaseInvoice, Supplier, PurchaseInvoiceStatus } from '../types';
 import { DownloadIcon, RefreshIcon, UploadIcon, TableCellsIcon, CheckIcon, XIcon } from '../components/icons';
+import { toISODate } from '../lib/dates';
 
 type ImportStep = 'upload' | 'preview' | 'importing' | 'summary';
 type ImportMethod = 'file' | 'paste';
@@ -124,7 +125,7 @@ const PurchaseInvoiceImportModal: React.FC<{ isOpen: boolean; onClose: () => voi
         if (final_issue_date) {
             const d = new Date(final_issue_date.replace(/-/g, '/'));
             d.setMonth(d.getMonth() + 1);
-            final_due_date = d.toISOString().split('T')[0];
+            final_due_date = toISODate(d);
         }
 
         const final_total = parseAmount(data.amount);

@@ -5,6 +5,8 @@ import { PencilIcon, TrashIcon, PlusIcon, PlayIcon, RefreshIcon } from '../compo
 import ConfirmationModal from '../components/ConfirmationModal';
 import RecurringInvoiceForm from './RecurringInvoiceForm';
 import { formatCurrency } from '../lib/utils';
+import { toISODate, parseISODate, addDays } from '../lib/dates';
+import { computeTotals, taxRateFor } from '../lib/invoiceMath';
 
 type RecurringInvoiceWithClient = RecurringInvoice & { 
     clientName: string;
@@ -111,24 +113,27 @@ const RecurringInvoicesPage: React.FC = () => {
         if (!confirm(`¿Generar borrador para "${invoice.clientName}" ahora?`)) return;
         try {
             const today = new Date();
-            const riItems = invoice.items || [];
-            const subtotal = riItems.reduce((acc, item) => acc + (item.quantity || 0) * (item.unit_price || 0), 0);
+            const items = (invoice.items || []).map(it => ({ ...it, id: crypto.randomUUID() }));
             const client = clients.find(c => c.id === invoice.client_id);
-            const tax = client?.is_eu_vat_exempt ? 0 : subtotal * (settings.iva / 100);
+            const taxRate = taxRateFor(client, settings);
+            const irpfRate = Number(settings.irpf_rate) || 0;
 
             await addInvoice({
                 client_id: invoice.client_id,
-                issue_date: today.toISOString().split('T')[0],
-                due_date: new Date(new Date().setDate(today.getDate() + 30)).toISOString().split('T')[0],
-                items: riItems.map(it => ({ ...it, id: crypto.randomUUID() })),
+                issue_date: toISODate(today),
+                due_date: toISODate(addDays(today, 30)),
+                items,
                 status: 'Borrador',
-                invoice_number: '', 
-                subtotal, tax, total: subtotal + tax
+                invoice_number: null,
+                series: 'F',
+                tax_rate: taxRate,
+                irpf_rate: irpfRate,
+                ...computeTotals(items, taxRate, irpfRate),
             });
 
-            const nextDate = new Date(invoice.next_due_date.replace(/-/g, '/'));
+            const nextDate = parseISODate(invoice.next_due_date);
             nextDate.setMonth(nextDate.getMonth() + 1);
-            await updateRecurringInvoice({ ...invoice, next_due_date: nextDate.toISOString().split('T')[0] });
+            await updateRecurringInvoice({ ...invoice, next_due_date: toISODate(nextDate) });
 
             alert(`Borrador generado con éxito.`);
         } catch (error: any) {

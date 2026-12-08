@@ -2,6 +2,7 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { CompanySettings, Invoice, PurchaseInvoice } from '../types';
 import { formatCurrency } from './utils';
+import { compareInvoiceNumbers } from './invoiceMath';
 
 // Function to export data to CSV
 export const exportToCSV = (data: any[], filename: string) => {
@@ -142,7 +143,7 @@ export const exportSalesInvoicesToPDF = (
     
     // Sort invoices by invoice number, then by issue date
     invoices.sort((a, b) => {
-        const numCompare = a.invoice_number.localeCompare(b.invoice_number);
+        const numCompare = compareInvoiceNumbers(a.invoice_number, b.invoice_number);
         if (numCompare !== 0) return numCompare;
         return new Date(a.issue_date.replace(/-/g, '/')).getTime() - new Date(b.issue_date.replace(/-/g, '/')).getTime();
     });
@@ -167,7 +168,7 @@ export const exportSalesInvoicesToPDF = (
     ];
 
     const tableRows = invoices.map(inv => ({
-        invoice_number: inv.invoice_number,
+        invoice_number: inv.invoice_number || 'Borrador',
         clientName: inv.clientName,
         issue_date: formatDate(inv.issue_date),
         subtotal: formatCurrency(inv.subtotal),
@@ -241,7 +242,7 @@ export const exportPurchaseInvoicesToPDF = (
     
     // Sort invoices by invoice number, then by issue date
     invoices.sort((a, b) => {
-        const numCompare = a.invoice_number.localeCompare(b.invoice_number);
+        const numCompare = compareInvoiceNumbers(a.invoice_number, b.invoice_number);
         if (numCompare !== 0) return numCompare;
         return new Date(a.issue_date.replace(/-/g, '/')).getTime() - new Date(b.issue_date.replace(/-/g, '/')).getTime();
     });
@@ -266,7 +267,7 @@ export const exportPurchaseInvoicesToPDF = (
     ];
 
     const tableRows = invoices.map(inv => ({
-        invoice_number: inv.invoice_number,
+        invoice_number: inv.invoice_number || 'Borrador',
         supplierName: inv.supplierName,
         issue_date: formatDate(inv.issue_date),
         subtotal: formatCurrency(inv.subtotal),
