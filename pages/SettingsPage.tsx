@@ -121,7 +121,7 @@ const SettingsPage: React.FC = () => {
                         </select>
                     </div>
                 </div>
-                <p className="text-sm text-gray-500 dark:text-gray-400">El cambio de IVA o IRPF solo afecta a facturas nuevas: las emitidas conservan sus tipos.</p>
+                <p className="text-sm text-gray-500 dark:text-gray-400">El cambio de IVA o IRPF solo afecta a facturas nuevas: las emitidas conservan sus tipos. Las actividades empresariales (sección 1 del IAE) no llevan retención.</p>
 
                 <h2 className="text-xl font-semibold border-b pt-4 pb-4 dark:border-gray-700">Logotipo de la Empresa</h2>
                 <div>

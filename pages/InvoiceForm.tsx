@@ -260,7 +260,8 @@ const InvoiceForm: React.FC<InvoiceFormProps> = ({ existingInvoice, onDone }) =>
             </div>
 
             <div className="flex justify-between items-start flex-wrap mt-6 gap-6">
-                <div>
+                {/* Actividad empresarial (sección 1 IAE): sin retención. El selector solo aparece si se activa en Ajustes. */}
+                {((Number(settings.irpf_rate) || 0) > 0 || invoiceData.irpf_rate > 0) && <div>
                     <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">Retención IRPF</label>
                     <select
                         value={invoiceData.irpf_rate}
@@ -272,7 +273,7 @@ const InvoiceForm: React.FC<InvoiceFormProps> = ({ existingInvoice, onDone }) =>
                         <option value={7}>7% (inicio de actividad)</option>
                         <option value={15}>15%</option>
                     </select>
-                </div>
+                </div>}
 
                 <div className="w-full sm:w-auto sm:max-w-sm ml-auto">
                     <table className="w-full text-right">
